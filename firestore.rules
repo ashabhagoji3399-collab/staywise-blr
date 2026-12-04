@@ -1,0 +1,40 @@
+rules_version = '2';
+
+service cloud.firestore {
+  match /databases/{database}/documents {
+    function isSignedIn() {
+      return request.auth != null;
+    }
+
+    function isOwnerOf(ownerId) {
+      return isSignedIn() && request.auth.uid == ownerId;
+    }
+
+    // User profiles
+    match /users/{userId} {
+      allow read: if isSignedIn() && request.auth.uid == userId;
+      allow create, update: if isSignedIn() && request.auth.uid == userId;
+    }
+
+    // Properties (publicly readable; only authenticated owner can create/update/delete own listings)
+    match /properties/{propertyId} {
+      allow read: if true;
+      allow create: if isSignedIn() && request.resource.data.ownerId == request.auth.uid;
+      allow update, delete: if isOwnerOf(resource.data.ownerId);
+    }
+
+    // Enquiries (anyone can submit an enquiry; owner of the target property or submitting tenant can read; owner can update status)
+    match /enquiries/{enquiryId} {
+      allow create: if request.resource.data.propertyId is string
+                    && request.resource.data.ownerId is string
+                    && request.resource.data.tenantName is string
+                    && request.resource.data.tenantPhone is string;
+      allow read: if isSignedIn() && (
+        resource.data.ownerId == request.auth.uid ||
+        resource.data.tenantId == request.auth.uid
+      );
+      allow update: if isOwnerOf(resource.data.ownerId);
+      allow delete: if isOwnerOf(resource.data.ownerId);
+    }
+  }
+}
